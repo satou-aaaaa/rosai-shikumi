@@ -52,11 +52,22 @@
   // part:pickN:begin（shared-workflows の template/parts/data/pickN.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function pickN(R, a, n) { return shuffle(R, a).slice(0, n); }
   // part:pickN:end
+  // part:wrongByRank:begin（shared-workflows の template/parts/data/wrongByRank.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function wrongByRank(R, ans, pool, n) { const u = [...new Set(pool)].filter((v) => v !== ans), lo = u.filter((v) => v < ans), hi = u.filter((v) => v > ans); if (lo.length + hi.length < n) return pickN(R, u, n); const a = Math.max(0, n - hi.length), b = Math.min(n, lo.length), r = a + Math.floor(R() * (b - a + 1)); return [...pickN(R, lo, r), ...pickN(R, hi, n - r)]; }
+  // part:wrongByRank:end
+  // part:freshTag:begin（shared-workflows の template/parts/data/freshTag.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function freshTag(tag, from) { const m = /\|(\d{4}-\d\d-\d\d):/.exec(String(tag || "")); return !m || m[1] >= from; }
+  // part:freshTag:end
   const MEDIA = { naru: "仕事中？通勤中？", kyugyo: "休んだとき", ryoyo: "治療", mamori: "会社", kigen: "期限" };
   const WHO = ["Aさん", "Bさん", "Cさん", "Dさん"];
   const nOpt = (lv) => (lv === 0 ? 3 : 4);
+  // 数の選び肢は、2026-12-24 以降の日と練習だけ「正解より小さい選び肢の数」をどれも同じ割合にする（正解がいつも大きさの真ん中、をなくす。過去の日の問題は変えない）
+  let FRESH = false;
+  const numOf = (o) => { const ms = String(o).replace(/(\d),(?=\d{3})/g, "$1").match(/-?\d+(?:\.\d+)?万?/g); return ms && ms.length === 1 ? parseFloat(ms[0]) * (ms[0].endsWith("万") ? 1e4 : 1) : NaN; };
   function choose(R, lv, ans, pool) {
-    const wrong = pickN(R, [...new Set(pool)].filter((x) => x !== ans), nOpt(lv) - 1);
+    const u = [...new Set(pool)].filter((x) => x !== ans), n = nOpt(lv) - 1, byNum = new Map(u.map((x) => [numOf(x), x]));
+    const wrong = FRESH && Number.isFinite(numOf(ans)) && byNum.size === u.length && !byNum.has(NaN) && byNum.size >= n && !byNum.has(numOf(ans))
+      ? wrongByRank(R, numOf(ans), [...byNum.keys()], n).map((v) => byNum.get(v)) : pickN(R, u, n);
     return shuffle(R, [ans, ...wrong]);
   }
   const yen = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "円";
@@ -89,7 +100,7 @@
       return { q: `${WHO[w]}は仕事中のけがで休んでいる。休業補償給付は、1日につき給付基礎日額の何%？`, opts: o, ans: "60%", v: `${w}:${o.join(".")}`, a: {} }; });
   K("toku20", 0, "kyugyo", "kyugyo", "休業特別支給金は20%", "休業補償給付（60%）に上乗せされます。", "休業特別支給金は、1日につき給付基礎日額の20%です。",
     "休業特別支給金は、休んで賃金を受けない日の4日目から、1日につき給付基礎日額（休業給付基礎日額）の100分の20です（特別支給金支給規則 第3条）。", ["t3"],
-    (R, lv) => { const w = ri(R, 0, 3), o = choose(R, lv, "20%", ["10%", "40%", "60%", "80%"]);
+    (R, lv) => { const w = ri(R, 0, 3), o = choose(R, lv, "20%", ["10%", "40%", "60%", "80%"].concat(FRESH ? ["5%"] : []));
       return { q: `${WHO[w]}は仕事中のけがで休んでいる。休業補償給付とは別に申請する休業特別支給金は、給付基礎日額の何%？`, opts: o, ans: "20%", v: `${w}:${o.join(".")}`, a: {} }; });
   K("ryoyo", 0, "ryoyo", "ryoyo", "治療は療養の給付", "仕事のけがの治療は、労災保険から給付されます。", "仕事中のけがの治療は、労災保険の療養補償給付（療養の給付）で受けます。",
     "業務災害の療養補償給付は「療養の給付」で、診察・薬・手術・入院などが給付されます（第13条）。", ["k13"],
@@ -140,7 +151,7 @@
       return { q: `${WHO[w]}は仕事のけがの療養が長引いている。治らず傷病等級にあたるとき、傷病補償年金を考えるのは療養を始めてどれだけたった日？`, opts: o, ans, v: `${w}:${o.join(".")}`, a: {} }; });
   K("tokuYokka", 1, "kyugyo", "kyugyo", "休業特別支給金も4日目から", "休業補償給付と同じ日から出ます。", "休業特別支給金も、賃金を受けない日の4日目から出ます。",
     "休業特別支給金は、療養のため働けず賃金を受けない日の第4日目から支給されます（特別支給金支給規則 第3条）。", ["t3"],
-    (R, lv) => { const w = ri(R, 0, 3), ans = "4日目から", o = choose(R, lv, ans, ["1日目から", "2日目から", "4日目から", "8日目から", "31日目から"]);
+    (R, lv) => { const w = ri(R, 0, 3), ans = "4日目から", o = choose(R, lv, ans, ["1日目から", "2日目から", "4日目から", "8日目から", "31日目から"].concat(FRESH ? ["3日目から", "15日目から"] : []));
       return { q: `${WHO[w]}は通勤中のけがで休んだ。休業特別支給金は、休んだ何日目から出る？`, opts: o, ans, v: `${w}:${o.join(".")}`, a: {} }; });
 
   // ---- むずかしい ----
@@ -186,6 +197,7 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = Object.prototype.hasOwnProperty.call(BY, kind) ? BY[kind] : null;
     if (!k) return null;
+    FRESH = freshTag(tag, "2026-12-24");
     const p = k.make(rng(seedOf(tag)), k.lv);
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, grp: k.grp, gwhy: GRP_WHY[k.grp], media: MEDIA[k.media], type: "act", rev: false, src: k.src.map((s) => SRC[s]), ...p };
   }
